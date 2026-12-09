@@ -127,6 +127,7 @@ jobs:
           curl -fsSL -X PUT -T out/output.mp4 "$UPLOAD_URL"
 
       - name: Upload render artifact
+        if: ${{ inputs.upload_url == '' }}
         uses: actions/upload-artifact@v4
         with:
           name: remotion-render-${{ github.run_id }}
