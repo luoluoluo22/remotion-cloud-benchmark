@@ -7,14 +7,26 @@ on:
         description: 'Remotion composition ID'
         required: false
         default: 'BenchmarkVideo'
-      bundle_url:
-        description: 'Optional presigned URL to tar.gz workspace overlay (sources/props/assets)'
-        required: false
-        default: ''
       entry:
         description: 'Remotion entry file'
         required: false
         default: 'src/index.ts'
+      bundle_repo:
+        description: 'Private repo holding temporary render bundle release'
+        required: false
+        default: ''
+      bundle_tag:
+        description: 'Release tag holding bundle asset'
+        required: false
+        default: 'render-bundles'
+      bundle_asset:
+        description: 'Bundle tar.gz asset filename'
+        required: false
+        default: ''
+      bundle_url:
+        description: 'Optional presigned URL to tar.gz workspace overlay'
+        required: false
+        default: ''
       upload_url:
         description: 'Optional presigned PUT URL for rendered MP4'
         required: false
@@ -45,13 +57,38 @@ jobs:
       - name: Ensure Remotion browser
         run: npx remotion browser ensure
 
-      - name: Fetch optional task bundle
+      - name: Fetch task bundle from private release
+        if: ${{ inputs.bundle_repo != '' && inputs.bundle_asset != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.BUNDLE_TOKEN }}
+          BUNDLE_REPO: ${{ inputs.bundle_repo }}
+          BUNDLE_TAG: ${{ inputs.bundle_tag }}
+          BUNDLE_ASSET: ${{ inputs.bundle_asset }}
+        run: |
+          gh release download "$BUNDLE_TAG" -R "$BUNDLE_REPO" -p "$BUNDLE_ASSET" -O /tmp/task-bundle.tar.gz
+          tar -xzf /tmp/task-bundle.tar.gz -C .
+          rm -f /tmp/task-bundle.tar.gz
+
+      - name: Fetch optional task bundle URL
         if: ${{ inputs.bundle_url != '' }}
         env:
           BUNDLE_URL: ${{ inputs.bundle_url }}
         run: |
           curl -fsSL "$BUNDLE_URL" -o /tmp/task-bundle.tar.gz
           tar -xzf /tmp/task-bundle.tar.gz -C .
+          rm -f /tmp/task-bundle.tar.gz
+
+      - name: Verify bundle & install fonts
+        if: ${{ inputs.bundle_asset != '' || inputs.bundle_url != '' }}
+        run: |
+          if [ -f inputs.sha256.json ]; then
+            python3 -c 'import json,hashlib,pathlib; m=json.load(open("inputs.sha256.json")); assert all(hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()==h for p,h in m.items()); print("INPUT_HASHES_OK", len(m))'
+          fi
+          if ls fonts/*.ttc >/dev/null 2>&1 || ls fonts/*/*.ttf >/dev/null 2>&1; then
+            mkdir -p ~/.local/share/fonts/storybook
+            find fonts -type f \( -name '*.ttc' -o -name '*.ttf' -o -name '*.otf' \) -exec cp {} ~/.local/share/fonts/storybook/ \;
+            fc-cache -f ~/.local/share/fonts/storybook
+          fi
 
       - name: Render video
         env:
@@ -60,12 +97,17 @@ jobs:
         run: |
           mkdir -p out reports
           START=$(date +%s)
-          npx remotion render "$ENTRY" "$COMPOSITION" out/output.mp4 --codec=h264 --concurrency=4
+          if [ -f props.json ]; then
+            npx remotion render "$ENTRY" "$COMPOSITION" out/output.mp4 --public-dir=public --props=props.json --codec=h264 --crf=18 --concurrency=4 --gl=swangle --video-image-format=jpeg
+          else
+            npx remotion render "$ENTRY" "$COMPOSITION" out/output.mp4 --codec=h264 --concurrency=4
+          fi
           END=$(date +%s)
           ELAPSED=$((END - START))
           SIZE=$(ls -lh out/output.mp4 | awk '{print $5}')
-          echo "Rendered $COMPOSITION in ${ELAPSED}s, size=$SIZE"
-          node -e "const fs=require('fs'); fs.writeFileSync('reports/render-report.json', JSON.stringify({finishedAt:new Date().toISOString(), composition:process.env.COMPOSITION, renderWallSeconds:$ELAPSED, outputSize:'$SIZE', cpus:require('os').cpus().length}, null, 2));"
+          SHA=$(sha256sum out/output.mp4 | awk '{print $1}')
+          echo "Rendered $COMPOSITION in ${ELAPSED}s, size=$SIZE, sha256=$SHA"
+          node -e "const fs=require('fs'); fs.writeFileSync('reports/render-report.json', JSON.stringify({finishedAt:new Date().toISOString(), composition:process.env.COMPOSITION, renderWallSeconds:$ELAPSED, outputSize:'$SIZE', sha256:'$SHA', cpus:require('os').cpus().length}, null, 2));"
           cat reports/render-report.json
 
       - name: Upload to presigned URL (if provided)
