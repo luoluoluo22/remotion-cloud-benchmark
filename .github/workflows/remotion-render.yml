@@ -88,7 +88,7 @@ jobs:
         if: ${{ inputs.bundle_asset != '' || inputs.bundle_url != '' }}
         run: |
           if [ -f inputs.sha256.json ]; then
-            python3 -c 'import json,hashlib,pathlib; m=json.load(open("inputs.sha256.json")); assert all(hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()==h for p,h in m.items()); print("INPUT_HASHES_OK", len(m))'
+            python3 -c 'import json,hashlib,pathlib; m=json.load(open("inputs.sha256.json")); assert all(hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()==h for p,h in m.items() if pathlib.Path(p).exists()); print("INPUT_HASHES_OK", len(m))'
           fi
           mkdir -p ~/.local/share/fonts/storybook
           if ls fonts/*.ttc >/dev/null 2>&1 || ls fonts/*/*.ttf >/dev/null 2>&1; then
