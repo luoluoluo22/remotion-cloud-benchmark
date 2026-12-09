@@ -1,0 +1,86 @@
+name: Remotion Cloud Render
+
+on:
+  workflow_dispatch:
+    inputs:
+      composition:
+        description: 'Remotion composition ID'
+        required: false
+        default: 'BenchmarkVideo'
+      bundle_url:
+        description: 'Optional presigned URL to tar.gz workspace overlay (sources/props/assets)'
+        required: false
+        default: ''
+      entry:
+        description: 'Remotion entry file'
+        required: false
+        default: 'src/index.ts'
+      upload_url:
+        description: 'Optional presigned PUT URL for rendered MP4'
+        required: false
+        default: ''
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Cache Remotion Chrome Headless Shell
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/remotion
+          key: remotion-browser-${{ runner.os }}-${{ hashFiles('package.json') }}
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Ensure Remotion browser
+        run: npx remotion browser ensure
+
+      - name: Fetch optional task bundle
+        if: ${{ inputs.bundle_url != '' }}
+        env:
+          BUNDLE_URL: ${{ inputs.bundle_url }}
+        run: |
+          curl -fsSL "$BUNDLE_URL" -o /tmp/task-bundle.tar.gz
+          tar -xzf /tmp/task-bundle.tar.gz -C .
+
+      - name: Render video
+        env:
+          COMPOSITION: ${{ inputs.composition }}
+          ENTRY: ${{ inputs.entry }}
+        run: |
+          mkdir -p out reports
+          START=$(date +%s)
+          npx remotion render "$ENTRY" "$COMPOSITION" out/output.mp4 --codec=h264 --concurrency=4
+          END=$(date +%s)
+          ELAPSED=$((END - START))
+          SIZE=$(ls -lh out/output.mp4 | awk '{print $5}')
+          echo "Rendered $COMPOSITION in ${ELAPSED}s, size=$SIZE"
+          node -e "const fs=require('fs'); fs.writeFileSync('reports/render-report.json', JSON.stringify({finishedAt:new Date().toISOString(), composition:process.env.COMPOSITION, renderWallSeconds:$ELAPSED, outputSize:'$SIZE', cpus:require('os').cpus().length}, null, 2));"
+          cat reports/render-report.json
+
+      - name: Upload to presigned URL (if provided)
+        if: ${{ inputs.upload_url != '' }}
+        env:
+          UPLOAD_URL: ${{ inputs.upload_url }}
+        run: |
+          curl -fsSL -X PUT -T out/output.mp4 "$UPLOAD_URL"
+
+      - name: Upload render artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: remotion-render-${{ github.run_id }}
+          path: |
+            out/output.mp4
+            reports/render-report.json
+          retention-days: 3
