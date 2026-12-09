@@ -78,16 +78,25 @@ jobs:
           tar -xzf /tmp/task-bundle.tar.gz -C .
           rm -f /tmp/task-bundle.tar.gz
 
+      - name: Cache Storybook fonts
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/fonts/storybook
+          key: storybook-fonts-v1
+
       - name: Verify bundle & install fonts
         if: ${{ inputs.bundle_asset != '' || inputs.bundle_url != '' }}
         run: |
           if [ -f inputs.sha256.json ]; then
             python3 -c 'import json,hashlib,pathlib; m=json.load(open("inputs.sha256.json")); assert all(hashlib.sha256(pathlib.Path(p).read_bytes()).hexdigest()==h for p,h in m.items()); print("INPUT_HASHES_OK", len(m))'
           fi
+          mkdir -p ~/.local/share/fonts/storybook
           if ls fonts/*.ttc >/dev/null 2>&1 || ls fonts/*/*.ttf >/dev/null 2>&1; then
-            mkdir -p ~/.local/share/fonts/storybook
             find fonts -type f \( -name '*.ttc' -o -name '*.ttf' -o -name '*.otf' \) -exec cp {} ~/.local/share/fonts/storybook/ \;
-            fc-cache -f ~/.local/share/fonts/storybook
+          fi
+          fc-cache -f ~/.local/share/fonts/storybook
+          if ! fc-list | grep -qiE 'msyh|noto.*cjk|wenquanyi'; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends fonts-noto-cjk >/dev/null
           fi
 
       - name: Render video
