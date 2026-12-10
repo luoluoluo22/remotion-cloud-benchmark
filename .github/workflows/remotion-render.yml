@@ -99,26 +99,7 @@ jobs:
             sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends fonts-noto-cjk >/dev/null
           fi
           mkdir -p ~/.config/fontconfig/conf.d
-          cat > ~/.config/fontconfig/conf.d/64-zh-cn-prefer.conf <<'FC_EOF'
-<?xml version="1.0"?>
-<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
-<fontconfig>
-  <alias>
-    <family>serif</family>
-    <prefer>
-      <family>SimSun</family>
-      <family>Noto Serif CJK SC</family>
-    </prefer>
-  </alias>
-  <alias>
-    <family>sans-serif</family>
-    <prefer>
-      <family>Microsoft YaHei</family>
-      <family>Noto Sans CJK SC</family>
-    </prefer>
-  </alias>
-</fontconfig>
-FC_EOF
+          python3 -c 'import pathlib; pathlib.Path.home().joinpath(".config/fontconfig/conf.d/64-zh-cn-prefer.conf").write_text("<?xml version=\"1.0\"?><!DOCTYPE fontconfig SYSTEM \"urn:fontconfig:fonts.dtd\"><fontconfig><alias><family>serif</family><prefer><family>SimSun</family><family>Noto Serif CJK SC</family></prefer></alias><alias><family>sans-serif</family><prefer><family>Microsoft YaHei</family><family>Noto Sans CJK SC</family></prefer></alias></fontconfig>\n")'
           fc-cache -f
 
       - name: Render video
