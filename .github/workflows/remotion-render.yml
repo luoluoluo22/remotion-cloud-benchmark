@@ -82,7 +82,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.local/share/fonts/storybook
-          key: storybook-fonts-v1
+          key: storybook-fonts-v2
 
       - name: Verify bundle & install fonts
         if: ${{ inputs.bundle_asset != '' || inputs.bundle_url != '' }}
@@ -95,9 +95,31 @@ jobs:
             find fonts -type f \( -name '*.ttc' -o -name '*.ttf' -o -name '*.otf' \) -exec cp {} ~/.local/share/fonts/storybook/ \;
           fi
           fc-cache -f ~/.local/share/fonts/storybook
-          if ! fc-list | grep -qiE 'msyh|noto.*cjk|wenquanyi'; then
+          if ! fc-list | grep -qi 'Noto Sans CJK SC'; then
             sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends fonts-noto-cjk >/dev/null
           fi
+          mkdir -p ~/.config/fontconfig/conf.d
+          cat > ~/.config/fontconfig/conf.d/64-zh-cn-prefer.conf <<'FC_EOF'
+<?xml version="1.0"?>
+<!DOCTYPE fontconfig SYSTEM "urn:fontconfig:fonts.dtd">
+<fontconfig>
+  <alias>
+    <family>serif</family>
+    <prefer>
+      <family>SimSun</family>
+      <family>Noto Serif CJK SC</family>
+    </prefer>
+  </alias>
+  <alias>
+    <family>sans-serif</family>
+    <prefer>
+      <family>Microsoft YaHei</family>
+      <family>Noto Sans CJK SC</family>
+    </prefer>
+  </alias>
+</fontconfig>
+FC_EOF
+          fc-cache -f
 
       - name: Render video
         env:
